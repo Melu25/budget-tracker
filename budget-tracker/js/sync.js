@@ -135,20 +135,26 @@ var BT = window.BT || (window.BT = {});
 
   /* ---------- live sync: WebRTC data channel, no server ---------- */
   const CHUNK = 15000;
+  const UNREACHABLE = 'The phones could not reach each other. Check both are on the same Wi-Fi or hotspot, then try again. If it still fails, use Send update instead.';
   const live = {
-    pc: null, dc: null, onstatus: null, peer: null, sentDone: false, gotDone: false, merged: 0,
-    status(s, extra) { if (this.onstatus) this.onstatus(s, extra); },
+    pc: null, dc: null, onstatus: null, peer: null, sentDone: false, gotDone: false, finished: false, merged: 0,
+    status(s, extra) { this.last = s; if (this.onstatus) this.onstatus(s, extra); },
     supported() { return typeof RTCPeerConnection === 'function'; },
     reset() {
+      /* Detach handlers first: closing our own channel makes some browsers
+         (Firefox) fire "close" afterwards, which must not read as a failure. */
+      if (this.dc) this.dc.onopen = this.dc.onmessage = this.dc.onclose = null;
+      if (this.pc) this.pc.onconnectionstatechange = this.pc.ondatachannel = null;
       try { this.dc && this.dc.close(); } catch (e) { /* closed */ }
       try { this.pc && this.pc.close(); } catch (e) { /* closed */ }
-      this.pc = this.dc = this.peer = null; this.sentDone = this.gotDone = false; this.merged = 0;
+      this.pc = this.dc = this.peer = null; this.sentDone = this.gotDone = this.finished = this.opened = false; this.merged = 0; this.last = '';
     },
     make(internet) {
       this.reset();
       const pc = new RTCPeerConnection({ iceServers: internet ? [{ urls: 'stun:stun.l.google.com:19302' }] : [] });
       pc.onconnectionstatechange = () => {
-        if (pc.connectionState === 'failed') this.status('failed', 'The phones could not reach each other. Check both are on the same Wi-Fi or hotspot, then try again.');
+        if (this.pc !== pc || this.finished) return;
+        if (pc.connectionState === 'failed') this.status('failed', UNREACHABLE);
       };
       this.pc = pc;
       return pc;
@@ -164,6 +170,7 @@ var BT = window.BT || (window.BT = {});
       this.dc = dc;
       const parts = [];
       dc.onopen = async () => {
+        this.opened = true;
         this.status('connected');
         const text = await makePackage();
         const n = Math.ceil(text.length / CHUNK);
@@ -183,10 +190,14 @@ var BT = window.BT || (window.BT = {});
           }
         } else if (msg.t === 'done') { this.gotDone = true; this.finish(); }
       };
-      dc.onclose = () => { if (!(this.sentDone && this.gotDone)) this.status('closed'); };
+      dc.onclose = () => {
+        if (this.dc !== dc || this.finished || this.last === 'failed') return;
+        if (this.opened) this.status('closed'); else this.status('failed', UNREACHABLE);
+      };
     },
     finish() {
-      if (!(this.sentDone && this.gotDone)) return;
+      if (!(this.sentDone && this.gotDone) || this.finished) return;
+      this.finished = true;
       st().markShared(this.peer && this.peer.id, this.peer && this.peer.name);
       this.status('done', { changed: this.merged, from: this.peer });
       setTimeout(() => this.reset(), 800);

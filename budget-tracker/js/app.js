@@ -500,7 +500,10 @@ var BT = window.BT || (window.BT = {});
   function vFamily() {
     const fam = S.family; const n = st.unsharedCount();
     const others = st.live('members').filter((m) => m.id !== S.device.id);
-    const iOS = /iphone|ipad|ipod/i.test(navigator.userAgent);
+    const ua = navigator.userAgent;
+    const iOS = /iphone|ipad|ipod/i.test(ua);
+    const firefox = /Firefox\/|FxiOS/.test(ua);
+    const samsung = /SamsungBrowser/.test(ua);
     const standalone = matchMedia('(display-mode: standalone)').matches || navigator.standalone;
     return `<section class="band small"><h2>Family and sync</h2>
       <p>Everything is stored on this phone and works without internet. It is shared only with phones you add to your family, and only in encrypted form.</p></section>
@@ -521,7 +524,9 @@ var BT = window.BT || (window.BT = {});
         <div class="opt"><h4>Send or receive an update</h4><p>An encrypted file or message. Pass it by AirDrop, Nearby Share, Bluetooth or any chat app. Only your family can open it.</p><div class="btns"><button data-act="send">Send update</button><button data-act="recv">Receive update</button></div></div>
       </div></section>` : ''}
     <section class="sec"><h3>Install on your phone</h3>
-      ${standalone ? '<p>Installed. Budget tracker opens from your home screen and works offline.</p>' : iOS ? '<p>In Safari, tap Share, then Add to Home Screen. Use the home screen icon from then on: it keeps its own data, separate from Safari.</p>' : '<p>In Chrome, open the menu and tap Install app (or Add to Home screen). It then works offline like any other app.</p>'}
+      ${standalone ? '<p>Installed. Budget tracker opens from your home screen and works offline.</p>' : iOS ? '<p>In Safari, tap Share, then Add to Home Screen. Use the home screen icon from then on: it keeps its own data, separate from Safari.</p>' : firefox ? '<p>In Firefox, tap the ⋮ menu, then Add app to Home screen (or Add to Home screen), then Add. Keep “Delete browsing data on quit” switched off in Firefox settings, or your budget is erased each time Firefox closes.</p>'
+        : samsung ? '<p>In Samsung Internet, tap the menu, then Add page to, then Home screen.</p>'
+          : '<p>Open your browser’s menu and choose Install app or Add to Home screen. It then works offline like any other app.</p>'}
       ${installEvt ? '<div class="btns"><button class="pri" data-act="install">Install app</button></div>' : ''}</section>
     <section class="sec"><h3>Backup</h3><p>A plain, unencrypted copy of everything, to keep somewhere safe or move to a new phone.</p>
       <div class="btns"><button data-act="backup">Export backup</button><button data-act="restore">Restore backup</button></div></section>

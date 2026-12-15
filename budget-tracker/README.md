@@ -26,7 +26,7 @@ The files must be served over HTTPS once. After the first open, the app runs ful
    - **GitHub Pages:** push this folder to a repository, then go to Settings → Pages → Deploy from branch.
    - **Netlify Drop:** drag the folder onto app.netlify.com/drop.
    - **Cloudflare Pages:** create a project and upload this folder.
-2. **Android (Chrome):** open the link, then tap **Install app** (or Menu → Add to Home screen).
+2. **Android (Firefox):** open the link, then tap the **⋮** menu → **Add app to Home screen** (or **Add to Home screen**) → **Add**. Keep Firefox's "Delete browsing data on quit" setting off, because it would erase the app's data. Other Android browsers have a similar **Install app** or **Add to Home screen** menu item.
 3. **iPhone (Safari):** open the link, then tap **Share → Add to Home Screen**. Always use the home-screen icon after that: iOS keeps its data separate from Safari's.
 
 To try it on a computer, run `python3 -m http.server` in this folder and open http://localhost:8000.
@@ -92,6 +92,7 @@ js/charts.js          SVG charts
 js/app.js             screens
 js/vendor/qrcode.js   QR code generator (MIT, Kazuhiko Arase)
 sw.js                 offline cache. Bump VERSION when you change files
+tools/make-icons.sh   rebuilds the PNG icons from the SVGs with librsvg (no browser needed)
 manifest.webmanifest  install info and icons
 fonts/                Outfit and Inter (SIL Open Font License)
 ```
@@ -99,5 +100,5 @@ fonts/                Outfit and Inter (SIL Open Font License)
 ## Limits to know
 
 - The app has no account and keeps no server copy. If a phone is lost before it synced, its unsynced changes are lost. Sync or export a backup now and then.
-- On iPhone the app can't scan QR codes inside itself, so paste codes instead, or scan with the iPhone Camera app and copy the text.
+- On iPhone, and in Firefox on Android, the app can't scan QR codes itself. Paste the codes instead, or scan with the phone's camera app and copy the text.
 - The sample data shown on first launch is cleared automatically when you create or join a family.
