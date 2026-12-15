@@ -1,0 +1,103 @@
+# Budget tracker
+
+An offline-first family budget app for Android and iPhone. Set a monthly budget by tag, log expenses with the same tags, and see where spending stands against the budget. Data lives on each phone and is shared only with phones in your family, always encrypted.
+
+It is a Progressive Web App (PWA): one code base that installs on both Android and iPhone, works with no connection, and needs no app store or server.
+
+## What it does
+
+- **Tags in groups.** 18 ready-made groups with about 70 sub-tags. Examples: Utilities (Electricity, Gas, Water, Waste & sewage), Phone & internet (Phone network, Broadband, Landline), Food, Transport, Travel (Flight, Hotel…), Leisure, Housing, Health, Education, Kids, Pets, Savings and more. You can rename, recolour, move, archive or add tags, and tag changes sync to the family.
+- **Monthly budget by tag.** Tap tags to add budget lines. Budget a whole group, such as Utilities, or split it into sub-tags. Each month's budget carries forward until you change it. You can also enter monthly income to see what is left to allocate, or use "Suggest from last 3 months".
+- **Fast expense entry.** Enter an amount, tap a tag chip (recent tags come first), and the date and payer are filled in. Notes are optional.
+- **Charts:**
+  - A headline that says whether you are on track, over budget, or on course to overspend.
+  - Budget-vs-spent bars per tag, with on-track, near-limit and over states. Tap a group to see its sub-tags.
+  - A running total through the month, compared with an even path to the budget plus a projection to month end.
+  - A six-month trend with each month's budget marked.
+  - "Who paid", split by family member.
+- **Family sync, no server:** an encrypted update file or message, or a live phone-to-phone link over Wi-Fi.
+- **Backup and restore** as a JSON file.
+
+## Install on phones
+
+The files must be served over HTTPS once. After the first open, the app runs fully offline.
+
+1. **Host the folder** on any free static host:
+   - **GitHub Pages:** push this folder to a repository, then go to Settings → Pages → Deploy from branch.
+   - **Netlify Drop:** drag the folder onto app.netlify.com/drop.
+   - **Cloudflare Pages:** create a project and upload this folder.
+2. **Android (Chrome):** open the link, then tap **Install app** (or Menu → Add to Home screen).
+3. **iPhone (Safari):** open the link, then tap **Share → Add to Home Screen**. Always use the home-screen icon after that: iOS keeps its data separate from Safari's.
+
+To try it on a computer, run `python3 -m http.server` in this folder and open http://localhost:8000.
+
+**App stores (optional).** Wrap the same files with Capacitor (`npx cap add android` / `npx cap add ios`). That needs Android Studio, or a Mac with Xcode, plus developer accounts.
+
+## How family sync works
+
+1. One phone creates a family. This generates a secret 256-bit family key.
+2. Other phones join by scanning that phone's invite QR code or pasting its invite code, ideally in person.
+3. Everything that leaves a phone is encrypted with AES-GCM using the family key. Only family phones can read it, so the messenger, cloud drive or Wi-Fi network in between sees only scrambled data.
+4. Every record (tag, budget line, expense) carries a timestamp and the id of the device that changed it last. When two copies differ, the newer change wins, and deletes are kept as "tombstones" so they sync too. Updates can arrive in any order, any number of times, and every phone ends up identical. It never creates duplicates and nothing is lost.
+
+## Sync options: offline vs. a dedicated connection
+
+| Option | Needs internet? | Automatic? | Effort | Status |
+|---|---|---|---|---|
+| **1. Encrypted update file or message.** Pass it by AirDrop, Nearby Share, Bluetooth, USB or any chat app. | No (AirDrop, Nearby Share, Bluetooth) | No, tap to send | None | **Built in** |
+| **2. Live phone-to-phone over Wi-Fi or a hotspot.** A WebRTC direct link: scan or paste two codes, then the phones swap updates. | No (same Wi-Fi, or one phone's hotspot) | Semi | None | **Built in** |
+| **3. Bluetooth / Wi-Fi Direct nearby sync.** Phones find each other automatically when close (Android Nearby Connections, Apple Multipeer Connectivity, or a cross-platform SDK such as Ditto). | No | Yes, when near | Needs a native app (Flutter, React Native or Capacitor plugin) | Idea |
+| **4. Home hub (dedicated private connection).** A Raspberry Pi, NAS or old laptop at home runs CouchDB (with PouchDB in the app) or a tiny sync endpoint. Phones sync whenever on home Wi-Fi, or from anywhere over a private VPN such as Tailscale or WireGuard. | No at home; VPN when away | Yes | Set up one small device | Idea |
+| **5. End-to-end encrypted relay.** A "mailbox" server stores only encrypted packages; phones push and pull when online. Self-hosted, or a cheap host like Cloudflare Workers or Supabase. | Yes, when syncing | Yes | Small server | Idea |
+| **6. Platform cloud** (iCloud shared zones, Google Drive app folder). | Yes | Yes | Medium | Not recommended: single-platform, so a mixed Android/iPhone family can't share |
+
+**Recommendation.** Options 1 and 2 cost nothing and keep everything inside the family. If you later want hands-free sync, add option 4 (most private) or option 5 (works from anywhere). The app's merge logic and encryption already fit any transport. A new transport only needs to carry the same encrypted package that "Send update" produces.
+
+**Tips for live sync:** some routers block devices from seeing each other ("AP/client isolation", common on guest Wi-Fi). If live sync can't connect, turn on one phone's hotspot and join it from the other. The "connect over the internet" checkbox adds a public STUN server, which only helps the two phones find each other; the data stays encrypted and direct.
+
+**Removing a member:** have the remaining phones leave the family, create a new one, and re-invite. This creates a new key, so the old one stops working.
+
+## Security
+
+- **Built-in lockdown rule.** `index.html` carries a Content Security Policy. It makes the browser run only the app's own files, never injected code or scripts from other websites. It also blocks the app from sending data to any website. Family sync is unaffected, because it goes phone to phone or through files you share yourself.
+- **The rule can't protect against a hijacked hosting account.** Anyone who controls the repository could edit the rule away, and phones would pick up the changed app. So protect the account that hosts the app: turn on two-factor authentication. If you connect tools such as the Claude GitHub App, give them access to this one repository only, and remove them when you no longer need them.
+- **The family invite code is the real key.** Share it only in person or privately, and never put it in the repository.
+- **Sandboxed like a website.** The app can't reach photos, contacts, messages, files or other apps. It uses the camera only to scan a QR code, when you tap Scan and allow it.
+
+## Ideas to add next
+
+- **Recurring expenses and bill reminders** (rent, phone plan, school fees) that are added automatically each month.
+- **Rollover envelopes:** unspent budget carries into next month's tag.
+- **Alerts** at 85% and 100% of a tag (local notifications).
+- **Annual costs spread monthly** ("sinking funds"), e.g. insurance or festivals.
+- **Savings goals** with progress, such as a holiday or an emergency fund.
+- **Personal allowances** per family member, such as pocket money envelopes.
+- **Receipt photos** kept on the phone and shared in the update file.
+- **Quick add:** type "groceries 450" and it is parsed. Auto-tag from the note text, e.g. "Uber" → Taxi.
+- **Android SMS or bank-notification parsing** (native app only).
+- **CSV / Excel export** for taxes or a spreadsheet.
+- **Travel mode** with a second currency and a manual exchange rate.
+- **App lock** with PIN or biometrics, and data encrypted at rest.
+- **Delta sync**, sending only changes since the last sync with each member, to keep packages small after years of use.
+- **Spending heatmap** by day of month and weekday.
+
+## Files
+
+```
+index.html            app shell
+css/app.css           design (light and dark)
+js/store.js           local database, merge rules, default tags, sample data
+js/sync.js            family key, encryption, update packages, live Wi-Fi sync, QR
+js/charts.js          SVG charts
+js/app.js             screens
+js/vendor/qrcode.js   QR code generator (MIT, Kazuhiko Arase)
+sw.js                 offline cache. Bump VERSION when you change files
+manifest.webmanifest  install info and icons
+fonts/                Outfit and Inter (SIL Open Font License)
+```
+
+## Limits to know
+
+- The app has no account and keeps no server copy. If a phone is lost before it synced, its unsynced changes are lost. Sync or export a backup now and then.
+- On iPhone the app can't scan QR codes inside itself, so paste codes instead, or scan with the iPhone Camera app and copy the text.
+- The sample data shown on first launch is cleared automatically when you create or join a family.
