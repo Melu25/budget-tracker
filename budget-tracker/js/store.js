@@ -213,20 +213,34 @@ var BT = window.BT || (window.BT = {});
     return best;
   }
   function budgetsFor(m) {
-    const src = budgetSource(m); const map = {};
-    if (src) for (const r of vals('budgets')) if (r.m === src && !r.del && r.amt > 0) map[r.tag] = r.amt;
-    return { src, map };
+    const src = budgetSource(m); const map = {}; const sample = {};
+    if (src) for (const r of vals('budgets')) if (r.m === src && !r.del && r.amt > 0) { map[r.tag] = r.amt; if (r.s) sample[r.tag] = 1; }
+    return { src, map, sample };
   }
   function materialize(m) {
-    const { src, map } = budgetsFor(m);
-    if (src && src !== m) for (const t in map) put('budgets', { id: m + '|' + t, m, tag: t, amt: map[t] });
+    const { src, map, sample } = budgetsFor(m);
+    /* copies of sample lines stay marked as sample, so "Clear sample data" removes them too */
+    if (src && src !== m) for (const t in map) put('budgets', Object.assign({ id: m + '|' + t, m, tag: t, amt: map[t] }, sample[t] ? { s: 1 } : {}));
     if (!src || src !== m) put('budgets', { id: m + '|_', m, tag: '_', amt: 0, del: 1 }); /* marks month as having its own budget */
   }
   function setBudget(m, tagId, amt) {
     materialize(m);
     const id = m + '|' + tagId;
+    const cur = S.budgets[id];
+    if (cur && !cur.del && cur.amt === amt) return; /* unchanged: keep it as it is (a sample line stays sample) */
     if (amt > 0) put('budgets', { id, m, tag: tagId, amt });
     else put('budgets', { id, m, tag: tagId, amt: 0, del: 1 });
+  }
+  /* "Use last month's budget": this month takes last month's lines again. Lines it no longer has are
+     marked deleted (not wiped), so a family member's older copy cannot bring them back. */
+  function carryBudget(m) {
+    const prev = budgetsFor(addMonths(m, -1));
+    for (const r of vals('budgets')) if (r.m === m && !r.del && !(r.tag in prev.map)) put('budgets', { id: r.id, m, tag: r.tag, amt: 0, del: 1 });
+    for (const t in prev.map) {
+      const id = m + '|' + t; const cur = S.budgets[id];
+      if (!cur || cur.del || cur.amt !== prev.map[t]) put('budgets', Object.assign({ id, m, tag: t, amt: prev.map[t] }, prev.sample[t] ? { s: 1 } : {}));
+    }
+    if (!S.budgets[m + '|_']) put('budgets', { id: m + '|_', m, tag: '_', amt: 0, del: 1 });
   }
   function replaceBudget(m, map) {
     materialize(m);
@@ -377,7 +391,7 @@ var BT = window.BT || (window.BT = {});
     get S() { return S; }, on: (f) => listeners.push(f),
     getMeta, setMeta, setMyName, memberName,
     tag, tagColor, rootId, groups, kids, tagLabel, addTag, updateTag, tagInUse, isRoot,
-    budgetsFor, setBudget, replaceBudget, addExpense, expensesIn, summary,
+    budgetsFor, setBudget, replaceBudget, carryBudget, addExpense, expensesIn, summary,
     exportSynced, merge, unsharedCount, markShared, seedSample, clearSample, backup, restoreBackup, eraseAll
   };
 })();

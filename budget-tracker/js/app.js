@@ -76,8 +76,9 @@ var BT = window.BT || (window.BT = {});
   function ask(title, body, ok, danger) {
     return new Promise((res) => {
       sheet(`<h2>${esc(title)}</h2><p>${esc(body)}</p><div class="btns"><button class="${danger ? 'danger' : 'pri'}" id="ask-ok">${esc(ok)}</button><button id="ask-no">Cancel</button></div>`, (p) => {
-        $('#ask-ok', p).onclick = () => { closeSheet(); res(true); };
-        $('#ask-no', p).onclick = () => { closeSheet(); res(false); };
+        /* answer first, then close: closing runs cleanup, which answers "no" for a box dismissed any other way */
+        $('#ask-ok', p).onclick = () => { res(true); closeSheet(); };
+        $('#ask-no', p).onclick = () => { res(false); closeSheet(); };
         cleanup.push(() => res(false));
       });
     });
@@ -772,8 +773,7 @@ var BT = window.BT || (window.BT = {});
     },
     'reset-b': async () => {
       if (!(await ask('Use last month’s budget?', 'This month’s own changes are dropped and last month’s budget carries over again.', 'Use last month’s'))) return;
-      for (const r of st.vals('budgets')) if (r.m === ui.month) delete S.budgets[r.id];
-      st.replaceBudget(ui.month, st.budgetsFor(st.addMonths(ui.month, -1)).map); render();
+      st.carryBudget(ui.month); ui.pendingB = []; render(); toast('Last month’s budget is back');
     },
     'new-tag': (b) => tagSheet(null, b.dataset.id || null),
     'edit-tag': (b) => tagSheet(b.dataset.id),
