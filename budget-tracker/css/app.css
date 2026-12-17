@@ -275,6 +275,7 @@ summary{cursor:pointer;min-height:44px;display:flex;align-items:center;font-weig
 .qrwrap.sm{max-width:250px}
 #l-body .scanbox video{max-width:250px}
 [hidden]{display:none!important}
+.diag{white-space:pre-wrap;word-break:break-all;font:12px/1.45 ui-monospace,SFMono-Regular,Menlo,monospace;background:var(--line);border-radius:10px;padding:10px;margin:8px 0 0;max-height:260px;overflow:auto}
 
 /* ---------- toast, fab, tabs ---------- */
 #toast{position:fixed;z-index:50;left:50%;transform:translateX(-50%);bottom:calc(150px + env(safe-area-inset-bottom));display:flex;align-items:center;gap:12px;background:var(--ink);color:var(--bg);padding:10px 16px;border-radius:14px;box-shadow:var(--shadow);width:max-content;max-width:calc(100% - 32px);font-size:15px}
