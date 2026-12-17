@@ -521,7 +521,7 @@ var BT = window.BT || (window.BT = {});
     ${fam ? `<section class="sec"><h3>Sync now</h3>
       <p class="status-line">${n ? `<span class="st near">${ICON.near}${n} change${n > 1 ? 's' : ''} on this phone not yet shared</span>` : `<span class="st ok">${ICON.ok}Everything on this phone has been shared</span>`}</p>
       <div class="opts">
-        <div class="opt"><h4>Live sync, phone to phone</h4><p>Both phones on the same Wi-Fi, or one phone’s hotspot. No internet needed. Takes two code swaps.</p><button class="pri" data-act="live">Start live sync</button></div>
+        <div class="opt"><h4>Live sync, phone to phone</h4><p>Both phones on the same Wi-Fi, or one phone’s hotspot. No internet needed. Each phone scans the other’s QR code once.</p><button class="pri" data-act="live">Sync now</button></div>
         <div class="opt"><h4>Send or receive an update</h4><p>An encrypted file or message. Pass it by AirDrop, Nearby Share, Bluetooth or any chat app. Only your family can open it.</p><div class="btns"><button data-act="send">Send update</button><button data-act="recv">Receive update</button></div></div>
       </div></section>` : ''}
     <section class="sec"><h3>Install on your phone</h3>
@@ -537,7 +537,7 @@ var BT = window.BT || (window.BT = {});
       <div class="btns">${S.sample ? '<button data-act="clear-sample">Clear sample data</button>' : fam ? '' : '<button data-act="load-sample">Load sample data</button>'}${fam ? '<button class="danger" data-act="fam-leave">Leave family</button>' : ''}<button class="danger" data-act="erase">Erase this phone</button></div></section>`;
   }
   /* Is the whole app saved on this phone, so it runs with no website and no internet? */
-  const OFFLINE_FILES = ['index.html', 'manifest.webmanifest', 'css/app.css', 'js/vendor/qrcode.js', 'js/store.js', 'js/sync.js', 'js/charts.js', 'js/app.js', 'fonts/outfit-600.woff2', 'fonts/inter-400.woff2', 'fonts/inter-600.woff2', 'icons/icon.svg'];
+  const OFFLINE_FILES = ['index.html', 'manifest.webmanifest', 'css/app.css', 'js/vendor/qrcode.js', 'js/vendor/jsqr.js', 'js/store.js', 'js/sync.js', 'js/charts.js', 'js/app.js', 'fonts/outfit-600.woff2', 'fonts/inter-400.woff2', 'fonts/inter-600.woff2', 'icons/icon.svg'];
   async function offlineStatus() {
     try {
       if (!('caches' in window) || !('serviceWorker' in navigator)) return { ok: false, why: 'This browser view cannot keep an offline copy. Open the app from its home-screen icon.' };
@@ -619,7 +619,7 @@ var BT = window.BT || (window.BT = {});
         if (S.sample) st.clearSample();
         const fam = sy.joinFamily(ta.value);
         render();
-        sheet(`<h2>You joined ${esc(fam.name)}</h2><p>Now sync once with the phone that invited you to get the family’s budget and tags.</p><div class="btns"><button class="pri" data-act="live">Live sync now</button><button data-act="recv">Receive an update</button></div>`);
+        sheet(`<h2>You joined ${esc(fam.name)}</h2><p>Now sync once with the phone that invited you to get the family’s budget and tags.</p><div class="btns"><button class="pri" data-act="live">Sync now</button><button data-act="recv">Receive an update</button></div>`);
       } catch (e) { $('#fj-err', p).textContent = e.message; }
     });
   }
@@ -667,58 +667,100 @@ var BT = window.BT || (window.BT = {});
   function liveSheet() {
     if (!familyGuard()) return;
     if (!sy.live.supported()) { toast('Live sync is not available in this browser. Use Send update instead.'); return; }
-    const p = sheet(`<h2>Live sync</h2>
-      <p>Put both phones on the same Wi-Fi, or turn on the hotspot on one phone and connect the other to it. Open this screen on both phones.</p>
-      <label class="check"><input type="checkbox" id="l-net"> Phones are not on the same network: connect over the internet (data stays encrypted)</label>
-      <div class="btns" id="l-choose"><button class="pri" id="l-start">Start on this phone</button><button id="l-join">Join from this phone</button></div>
-      <div id="l-body"></div><p id="l-status" class="status" role="status"></p>`);
+    const canScan = sy.scanner.supported();
+    const p = sheet(`<h2>Sync now</h2>
+      <div id="l-intro"><p>Both phones on the same Wi-Fi, or one phone’s hotspot. Open this screen on both phones, then tap <b>Start</b> on one and <b>Join</b> on the other.</p>
+      <div class="btns" id="l-choose"><button class="pri" id="l-start">Start</button><button id="l-join">Join</button></div>
+      ${canScan ? '<p class="cap">Tap Allow when asked for the camera. The phones scan each other’s codes, and the camera being on lets the browser share this phone’s Wi-Fi address, so the other phone can find it. This matters most on the phone that taps Start. Nothing is recorded.</p>' : ''}
+      <details class="more"><summary>More options</summary><label class="check"><input type="checkbox" id="l-net"> Phones are not on the same network: connect over the internet (data stays encrypted)</label></details></div>
+      <div id="l-body"></div><p id="l-status" class="status" role="status"></p><div id="l-after"></div>`);
     const body = $('#l-body', p), stat = $('#l-status', p);
     const say = (s) => { stat.textContent = s; };
+    let cam = null, stopWatch = null;
+    const camOff = () => { if (stopWatch) stopWatch(); stopWatch = null; sy.scanner.stop(cam); cam = null; const v = $('video', body); if (v) v.srcObject = null; };
+    const camOn = async () => {
+      if (!canScan) return null;
+      const req = sy.scanner.camera();
+      /* if the camera question is never answered, carry on with copy and paste */
+      try { cam = await Promise.race([req, new Promise((r) => setTimeout(() => r(null), 30000))]); } catch (e) { cam = null; }
+      if (!cam) req.then((s) => sy.scanner.stop(s), () => {});
+      return cam;
+    };
+    const noCamStart = canScan ? 'The camera was not allowed, so the other phone may not be able to find this one. Tap Start on the other phone instead, or allow the camera for this app in the browser’s site settings. You can still copy and paste the codes below.' : '';
+    const noCamJoin = canScan ? 'The camera was not allowed, so paste the start code below.' : '';
     sy.live.onstatus = (s, extra) => {
       if (s === 'connecting') say('Connecting…');
       else if (s === 'connected') say('Connected. Swapping updates…');
-      else if (s === 'waiting') say('Waiting for the other phone to connect…');
+      else if (s === 'waiting') say('Waiting for the other phone to scan…');
       else if (s === 'failed') say(extra || 'Something went wrong. Try again.');
       else if (s === 'closed') say('The connection closed before finishing. Try again.');
       else if (s === 'done') {
-        body.innerHTML = '';
+        camOff(); body.innerHTML = '';
         say(`Synced with ${extra.from ? extra.from.name : 'family'}. ${extra.changed} change${extra.changed === 1 ? '' : 's'} received.`);
+        $('#l-after', p).innerHTML = '<div class="btns"><button class="pri" data-act="close">Done</button></div>';
         render();
       }
     };
-    cleanup.push(() => { sy.live.onstatus = null; sy.live.reset(); });
-    const codeBlock = (code, label) => `<div class="qrwrap">${sy.qrSvg(code)}</div><textarea readonly rows="3" spellcheck="false" class="lcode">${esc(code)}</textarea><div class="btns"><button class="pri lc-copy">Copy ${label}</button><button class="lc-share">Share…</button></div>`;
+    cleanup.push(() => { camOff(); sy.live.onstatus = null; sy.live.reset(); });
+    const viewfinder = '<div class="scanbox"><video playsinline muted></video></div>';
+    const qr = (code) => `<div class="qrwrap sm">${sy.qrSvg(code)}</div>`;
+    const copyBlock = (code, label) => `<textarea readonly rows="3" spellcheck="false" class="lcode">${esc(code)}</textarea><div class="btns"><button class="lc-copy">Copy ${label}</button><button class="lc-share">Share…</button></div>`;
     const wireCopy = (code) => {
       $('.lc-copy', body).onclick = async () => toast((await copy(code)) ? 'Copied' : 'Select the code and copy it');
       $('.lc-share', body).onclick = () => share('Budget tracker sync code', code);
     };
+    const wrong = { O: 'That is a reply code. Scan the code on the phone that tapped Start.', A: 'That is a start code. Scan the code that appeared on the other phone.' };
+    const scanFor = (kind, go) => {
+      const v = $('video', body); if (!cam || !v) return;
+      stopWatch = sy.scanner.watch(v, cam, async (t) => {
+        if (/BTF1-/.test(t)) { say('That is a family invite, not a sync code.'); return false; }
+        if (!new RegExp('BT' + kind + '1-').test(t)) { say(/BT[OA]1-/.test(t) ? wrong[kind] : 'That QR code is not from Budget tracker.'); return false; }
+        return go(t);
+      });
+    };
+
+    /* Phone A: show a code, then scan the reply */
     $('#l-start', p).onclick = async () => {
-      $('#l-choose', p).hidden = true; say('Preparing…');
+      $('#l-intro', p).hidden = true; say('Preparing…');
+      await camOn(); /* on before the code is made, so the code carries this phone's Wi-Fi address */
       try {
         const code = await sy.live.start($('#l-net', p).checked);
-        body.innerHTML = `<ol class="steps"><li>On the other phone tap “Join from this phone”, then scan or paste this start code.${codeBlock(code, 'start code')}</li>
-          <li>The other phone then shows a reply code. Scan or paste it here.<textarea id="l-reply" rows="3" placeholder="BTA1-…" spellcheck="false"></textarea><div id="l-scan"></div><div class="btns"><button class="pri" id="l-go">Connect</button></div></li></ol>`;
-        wireCopy(code); say('');
-        const ta = $('#l-reply', body);
-        const go = async () => { try { await sy.live.accept(ta.value); } catch (e) { say(e.message); } };
-        const sb = scanBlock(ta, go); $('#l-scan', body).innerHTML = sb.html; sb.mount(body);
-        $('#l-go', body).onclick = go;
-      } catch (e) { say(e.message || 'Could not start live sync.'); $('#l-choose', p).hidden = false; }
+        body.innerHTML = `<ol class="steps"><li>Let the other phone scan this code.${qr(code)}</li>
+          <li>Then scan the code that appears on the other phone.${cam ? viewfinder : ''}
+          <details class="more" ${cam ? '' : 'open'}><summary>Can’t scan? Copy and paste instead</summary>
+            <p class="cap">Send this start code to the other phone:</p>${copyBlock(code, 'start code')}
+            <label>Paste the reply code here<textarea id="l-reply" rows="3" placeholder="BTA1-…" spellcheck="false"></textarea></label>
+            <div class="btns"><button class="pri" id="l-go">Connect</button></div></details></li></ol>`;
+        wireCopy(code); say(cam ? '' : noCamStart);
+        const accept = async (text) => { try { await sy.live.accept(text); camOff(); return true; } catch (e) { say(e.message); return false; } };
+        scanFor('A', accept);
+        $('#l-go', body).onclick = () => accept($('#l-reply', body).value);
+      } catch (e) { camOff(); say(e.message || 'Could not start. Try again.'); $('#l-intro', p).hidden = false; }
     };
-    $('#l-join', p).onclick = () => {
-      $('#l-choose', p).hidden = true;
-      body.innerHTML = `<label>Start code from the other phone<textarea id="l-code" rows="3" placeholder="BTO1-…" spellcheck="false"></textarea></label><div id="l-scan"></div><div class="btns"><button class="pri" id="l-ans">Make reply code</button></div>`;
-      const ta = $('#l-code', body);
-      const go = async () => {
-        say('Preparing reply…');
+
+    /* Phone B: scan, then show the reply */
+    $('#l-join', p).onclick = async () => {
+      $('#l-intro', p).hidden = true;
+      await camOn(); /* stays on until the reply code is made, so the reply carries this phone's Wi-Fi address */
+      body.innerHTML = `<p class="steplead">Scan the code on the phone that tapped Start.</p>${cam ? viewfinder : ''}
+        <details class="more" ${cam ? '' : 'open'}><summary>Can’t scan? Paste the code instead</summary>
+          <label>Start code from the other phone<textarea id="l-code" rows="3" placeholder="BTO1-…" spellcheck="false"></textarea></label>
+          <div class="btns"><button class="pri" id="l-ans">Make reply code</button></div></details>`;
+      say(cam ? '' : noCamJoin);
+      let busy = false;
+      const reply = async (text) => {
+        if (busy) return false; busy = true; say('Preparing reply…');
         try {
-          const code = await sy.live.answer(ta.value, $('#l-net', p).checked);
-          body.innerHTML = `<p>Show this reply code to the other phone, or send it. Keep this screen open.</p>${codeBlock(code, 'reply code')}`;
+          const code = await sy.live.answer(text, $('#l-net', p).checked);
+          camOff();
+          body.innerHTML = `<p class="steplead">Now let the other phone scan this code. Keep this screen open.</p>${qr(code)}
+            <details class="more"><summary>Can’t scan? Copy the reply code</summary>${copyBlock(code, 'reply code')}</details>`;
           wireCopy(code);
-        } catch (e) { say(e.message); }
+          return true;
+        } catch (e) { say(e.message); busy = false; return false; }
       };
-      const sb = scanBlock(ta, go); $('#l-scan', body).innerHTML = sb.html; sb.mount(body);
-      $('#l-ans', body).onclick = go;
+      scanFor('O', reply);
+      $('#l-ans', body).onclick = () => reply($('#l-code', body).value);
     };
   }
   function backupSheet() {

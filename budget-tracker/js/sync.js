@@ -134,8 +134,43 @@ var BT = window.BT || (window.BT = {});
   }
 
   /* ---------- live sync: WebRTC data channel, no server ---------- */
+  /* A live sync code carries only what the other phone needs to reach this one: its addresses,
+     a one-time password and the fingerprint of its encryption key. That is about 250 characters
+     instead of 1,000+, so it fits a small QR code that scans easily. The rest of the connection
+     description is the same for every phone and is rebuilt on arrival. */
+  function shrinkSdp(sdp) {
+    const L = sdp.split(/\r?\n/);
+    const val = (k) => { const l = L.find((x) => x.startsWith('a=' + k + ':')); return l ? l.slice(k.length + 3).trim() : ''; };
+    const [alg, hex] = val('fingerprint').split(' ');
+    const c = [];
+    for (const l of L) {
+      if (!l.startsWith('a=candidate:')) continue;
+      const f = l.slice(12).split(' ');
+      if (f[1] === '1' && /^udp$/i.test(f[2]) && f[6] === 'typ') c.push(f[4] + ' ' + f[5] + ' ' + f[7]);
+    }
+    return { u: val('ice-ufrag'), p: val('ice-pwd'), a: alg, f: b64u(Uint8Array.from(hex.split(':'), (x) => parseInt(x, 16))), s: val('setup'), m: val('mid') || '0', c: c.slice(0, 8) };
+  }
+  function growSdp(b) {
+    if (b.sdp) return b.sdp; /* code from an older version */
+    if (!b.u || !b.p || !b.f || !Array.isArray(b.c)) throw new Error('That code is damaged. Make a new one.');
+    const hex = Array.from(unb64u(b.f), (x) => x.toString(16).padStart(2, '0').toUpperCase()).join(':');
+    const prio = { host: 2122252543, prflx: 1845501695, srflx: 1686052607, relay: 41885439 };
+    const cand = b.c.map((x, i) => {
+      const [addr, port, typ] = String(x).split(' ');
+      if (!/^[\w.:-]+$/.test(addr) || !/^\d+$/.test(port) || !(typ in prio)) throw new Error('That code is damaged. Make a new one.');
+      return `a=candidate:${i + 1} 1 UDP ${prio[typ] - i} ${addr} ${port} typ ${typ}` + (typ === 'host' ? '' : ' raddr 0.0.0.0 rport 0');
+    });
+    const safe = (v) => String(v).replace(/[\r\n]/g, '');
+    return ['v=0', `o=- ${Date.now()} 2 IN IP4 127.0.0.1`, 's=-', 't=0 0', `a=group:BUNDLE ${safe(b.m)}`,
+      'm=application 9 UDP/DTLS/SCTP webrtc-datachannel', 'c=IN IP4 0.0.0.0',
+      `a=ice-ufrag:${safe(b.u)}`, `a=ice-pwd:${safe(b.p)}`, `a=fingerprint:${safe(b.a || 'sha-256')} ${hex}`,
+      `a=setup:${safe(b.s || 'actpass')}`, `a=mid:${safe(b.m)}`, 'a=sctp-port:5000', 'a=max-message-size:65536',
+      ...cand, ''].join('\r\n'); /* no end-of-candidates: if this phone cannot reach those addresses it keeps
+      waiting, so the other phone (still scanning the reply) can reach it instead */
+  }
+
   const CHUNK = 15000;
-  const UNREACHABLE = 'The phones could not reach each other. Check both are on the same Wi-Fi or hotspot, then try again. If it still fails, use Send update instead.';
+  const UNREACHABLE = 'The phones could not reach each other. Start again, and on the phone that taps Start, tap Allow when it asks for the camera. Check both phones are on the same Wi-Fi: guest Wi-Fi often keeps phones apart, so a hotspot from one phone works better. If it still fails, use Send update instead.';
   const live = {
     pc: null, dc: null, onstatus: null, peer: null, sentDone: false, gotDone: false, finished: false, merged: 0,
     status(s, extra) { this.last = s; if (this.onstatus) this.onstatus(s, extra); },
@@ -158,6 +193,13 @@ var BT = window.BT || (window.BT = {});
       };
       this.pc = pc;
       return pc;
+    },
+    /* To connect with no internet, each phone puts its Wi-Fi address in its code. Browsers hide that
+       address behind a made-up name (….local) that the other phone has to look up on the Wi-Fi, and that
+       look-up often fails (Firefox for Android especially). Firefox and Safari put the real address in
+       while the page is using the camera, which it is anyway while scanning the other phone's code. */
+    showsAddress(sdp) {
+      return sdp.split(/\r?\n/).some((l) => { const f = l.split(' '); return /^a=candidate:/.test(l) && f[7] === 'host' && !/\.local$/i.test(f[4]); });
     },
     gathered(pc) {
       return new Promise((res) => {
@@ -209,7 +251,9 @@ var BT = window.BT || (window.BT = {});
       this.wire(pc.createDataChannel('budget-sync'));
       await pc.setLocalDescription(await pc.createOffer());
       await this.gathered(pc);
-      return seal(fam, 'O', { sdp: pc.localDescription.sdp, from: me() });
+      const sdp = pc.localDescription.sdp;
+      this.shown = this.showsAddress(sdp);
+      return seal(fam, 'O', shrinkSdp(sdp));
     },
     /* Phone B */
     async answer(code, internet) {
@@ -217,11 +261,13 @@ var BT = window.BT || (window.BT = {});
       const { body } = await unseal(fam, code, 'O');
       const pc = this.make(internet);
       pc.ondatachannel = (e) => this.wire(e.channel);
-      await pc.setRemoteDescription({ type: 'offer', sdp: body.sdp });
+      await pc.setRemoteDescription({ type: 'offer', sdp: growSdp(body) });
       await pc.setLocalDescription(await pc.createAnswer());
       await this.gathered(pc);
+      const sdp = pc.localDescription.sdp;
+      this.shown = this.showsAddress(sdp);
       this.status('waiting');
-      return seal(fam, 'A', { sdp: pc.localDescription.sdp, from: me() });
+      return seal(fam, 'A', shrinkSdp(sdp));
     },
     /* Phone A, last step */
     async accept(code) {
@@ -229,7 +275,7 @@ var BT = window.BT || (window.BT = {});
       if (!this.pc) throw new Error('Start again: this phone is no longer waiting.');
       const { body } = await unseal(fam, code, 'A');
       this.status('connecting');
-      await this.pc.setRemoteDescription({ type: 'answer', sdp: body.sdp });
+      await this.pc.setRemoteDescription({ type: 'answer', sdp: growSdp(body) });
     }
   };
 
@@ -242,24 +288,46 @@ var BT = window.BT || (window.BT = {});
     return `<svg class="qr" viewBox="0 0 ${n + 4} ${n + 4}" role="img" aria-label="QR code" shape-rendering="crispEdges"><rect width="${n + 4}" height="${n + 4}" fill="#fff"/><path d="${d}" fill="#10223a"/></svg>`;
   }
 
-  /* ---------- QR scanning where the browser has BarcodeDetector (Android Chrome) ---------- */
+  /* ---------- QR scanning with the camera ----------
+     Uses the browser's own QR reader where there is one, otherwise the bundled jsQR
+     (Firefox and Safari have none). Everything runs on the phone, offline. */
   const scanner = {
-    supported() { return 'BarcodeDetector' in window && !!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia); },
-    async run(video, onCode) {
-      const det = new window.BarcodeDetector({ formats: ['qr_code'] });
-      const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' } });
-      video.srcObject = stream; await video.play();
-      let stop = false;
-      const loop = async () => {
-        if (stop) return;
-        try {
-          const codes = await det.detect(video);
-          if (codes.length) { stopAll(); onCode(codes[0].rawValue); return; }
-        } catch (e) { /* frame not ready */ }
-        setTimeout(loop, 250);
+    supported() { return !!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia) && ('BarcodeDetector' in window || typeof jsQR === 'function'); },
+    camera() { return navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: 'environment', width: { ideal: 1280 }, height: { ideal: 720 } } }); },
+    stop(stream) { if (stream) stream.getTracks().forEach((t) => t.stop()); },
+    /* Shows the stream in the video and calls onCode(text) for each new QR code seen, until
+       onCode returns (or resolves to) true, or the returned stop function is called. */
+    watch(video, stream, onCode) {
+      video.muted = true; video.setAttribute('playsinline', ''); video.srcObject = stream;
+      const pl = video.play(); if (pl && pl.catch) pl.catch(() => {});
+      let stopped = false, last = '';
+      const det = 'BarcodeDetector' in window ? new window.BarcodeDetector({ formats: ['qr_code'] }) : null;
+      const cv = document.createElement('canvas'); const cx = cv.getContext('2d', { willReadFrequently: true });
+      const read = async () => {
+        if (video.paused) { const pp = video.play(); if (pp && pp.catch) pp.catch(() => {}); }
+        if (det) { const c = await det.detect(video); return c.length ? c[0].rawValue : ''; }
+        const w = video.videoWidth, h = video.videoHeight; if (!w || !h) return '';
+        const s = Math.min(w, h), side = Math.min(s, 640);
+        cv.width = cv.height = side;
+        cx.drawImage(video, (w - s) / 2, (h - s) / 2, s, s, 0, 0, side, side);
+        const r = jsQR(cx.getImageData(0, 0, side, side).data, side, side, { inversionAttempts: 'dontInvert' });
+        return r ? r.data : '';
       };
-      const stopAll = () => { stop = true; stream.getTracks().forEach((t) => t.stop()); };
-      loop();
+      const tick = async () => {
+        if (stopped) return;
+        try {
+          const t = await read();
+          if (t && t !== last) { last = t; if ((await onCode(t)) === true) { stopped = true; return; } }
+        } catch (e) { /* frame not ready */ }
+        if (!stopped) setTimeout(tick, 150);
+      };
+      tick();
+      return () => { stopped = true; };
+    },
+    async run(video, onCode) {
+      const stream = await this.camera();
+      const stopWatch = this.watch(video, stream, (t) => { stopAll(); onCode(t); return true; });
+      const stopAll = () => { stopWatch(); this.stop(stream); };
       return stopAll;
     }
   };
