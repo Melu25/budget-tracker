@@ -1,7 +1,7 @@
 /* Budget tracker — offline cache. After the first visit the whole app loads
    from this cache, so it opens and works with no connection at all.
    Bump VERSION whenever you change any file below. */
-const VERSION = 'bt-v5';
+const VERSION = 'bt-v6';
 const FILES = [
   './', './index.html', './manifest.webmanifest', './css/app.css',
   './js/vendor/qrcode.js', './js/store.js', './js/sync.js', './js/charts.js', './js/app.js',
