@@ -242,6 +242,7 @@ input[type=checkbox]{width:22px;height:22px;min-height:0;accent-color:var(--blue
 .opt p{color:var(--ink2);font-size:15px}
 .opt > button{margin-top:12px}
 .status-line{margin-bottom:6px}
+.offh{font-size:17px;margin:18px 0 6px}
 .sec h3 + p{max-width:62ch}
 .sec > p{color:var(--ink2)}
 

@@ -33,6 +33,21 @@ To try it on a computer, run `python3 -m http.server` in this folder and open ht
 
 **App stores (optional).** Wrap the same files with Capacitor (`npx cap add android` / `npx cap add ios`). That needs Android Studio, or a Mac with Xcode, plus developer accounts.
 
+## Running with no website at all
+
+The website (GitHub Pages) is needed only while a phone installs the app or gets an update. iPhones can install apps only from the App Store or from a website, so this applies to every phone. Once installed, each phone holds a complete copy of the app and runs with no internet and no website.
+
+**Before deleting the repository:**
+1. Install the app on every phone and open it once from its home-screen icon while online.
+2. On every phone, check **Family → Works without the website?**. It must say **Yes**.
+3. Export a backup (**Family → Export backup**) and keep it somewhere safe.
+
+**Then delete it:** in the repository, go to **Settings → General → Danger Zone → Delete this repository**.
+
+**Adding a phone or updating later:** create the repository again with the **same name and the same folder layout**, upload the files, and turn GitHub Pages back on. Install or open the app on the phones while online, then delete the repository again. Keeping the same web address matters, because each phone's data belongs to that address.
+
+While the repository is deleted, a phone may occasionally try to check for an update when it is online. The check fails harmlessly; it sends no data, and the app keeps working.
+
 ## How family sync works
 
 1. One phone creates a family. This generates a secret 256-bit family key.
@@ -99,6 +114,7 @@ fonts/                Outfit and Inter (SIL Open Font License)
 
 ## Limits to know
 
+- While the website is deleted, new phones can't install the app and phones can't update. Put the website back temporarily when you need either.
 - The app has no account and keeps no server copy. If a phone is lost before it synced, its unsynced changes are lost. Sync or export a backup now and then.
 - On iPhone, and in Firefox on Android, the app can't scan QR codes itself. Paste the codes instead, or scan with the phone's camera app and copy the text.
 - The sample data shown on first launch is cleared automatically when you create or join a family.

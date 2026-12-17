@@ -527,14 +527,40 @@ var BT = window.BT || (window.BT = {});
       ${standalone ? '<p>Installed. Budget tracker opens from your home screen and works offline.</p>' : iOS ? '<p>In Safari, tap Share, then Add to Home Screen. Use the home screen icon from then on: it keeps its own data, separate from Safari.</p>' : firefox ? '<p>In Firefox, tap the ⋮ menu, then Add app to Home screen (or Add to Home screen), then Add. Keep “Delete browsing data on quit” switched off in Firefox settings, or your budget is erased each time Firefox closes.</p>'
         : samsung ? '<p>In Samsung Internet, tap the menu, then Add page to, then Home screen.</p>'
           : '<p>Open your browser’s menu and choose Install app or Add to Home screen. It then works offline like any other app.</p>'}
-      ${installEvt ? '<div class="btns"><button class="pri" data-act="install">Install app</button></div>' : ''}</section>
+      ${installEvt ? '<div class="btns"><button class="pri" data-act="install">Install app</button></div>' : ''}
+      <h4 class="offh">Works without the website?</h4>
+      <p class="status-line" id="offl">Checking this phone’s offline copy…</p></section>
     <section class="sec"><h3>Backup</h3><p>A plain, unencrypted copy of everything, to keep somewhere safe or move to a new phone.</p>
       <div class="btns"><button data-act="backup">Export backup</button><button data-act="restore">Restore backup</button></div></section>
     <section class="sec"><h3>Start over</h3>
       <div class="btns">${S.sample ? '<button data-act="clear-sample">Clear sample data</button>' : fam ? '' : '<button data-act="load-sample">Load sample data</button>'}${fam ? '<button class="danger" data-act="fam-leave">Leave family</button>' : ''}<button class="danger" data-act="erase">Erase this phone</button></div></section>`;
   }
+  /* Is the whole app saved on this phone, so it runs with no website and no internet? */
+  const OFFLINE_FILES = ['index.html', 'manifest.webmanifest', 'css/app.css', 'js/vendor/qrcode.js', 'js/store.js', 'js/sync.js', 'js/charts.js', 'js/app.js', 'fonts/outfit-600.woff2', 'fonts/inter-400.woff2', 'fonts/inter-600.woff2', 'icons/icon.svg'];
+  async function offlineStatus() {
+    try {
+      if (!('caches' in window) || !('serviceWorker' in navigator)) return { ok: false, why: 'This browser view cannot keep an offline copy. Open the app from its home-screen icon.' };
+      const reg = await navigator.serviceWorker.getRegistration();
+      const names = (await caches.keys()).filter((k) => /^bt-v\d+$/.test(k)).sort((a, b) => Number(b.slice(4)) - Number(a.slice(4)));
+      if (!reg || !reg.active || !names.length) return { ok: false, why: 'Not saved yet. Open the app from its home-screen icon once while online, then check again.' };
+      const cache = await caches.open(names[0]);
+      const missing = [];
+      for (const f of OFFLINE_FILES) if (!(await cache.match(new URL(f, location.href).href))) missing.push(f);
+      if (missing.length) return { ok: false, why: `Only partly saved (${missing.length} file${missing.length > 1 ? 's' : ''} missing). Open the app once more while online, then check again.` };
+      return { ok: true, version: names[0].slice(4) };
+    } catch (e) { return { ok: false, why: 'Could not check the offline copy here.' }; }
+  }
+  async function showOffline() {
+    const el = $('#offl'); if (!el) return;
+    const r = await offlineStatus();
+    if (!document.body.contains(el)) return;
+    el.innerHTML = r.ok
+      ? `<span class="st ok">${ICON.ok}Yes. The full app (version ${esc(r.version)}) is saved on this phone and runs with no internet and no website.</span>`
+      : `<span class="st near">${ICON.near}Not yet. ${esc(r.why)}</span>`;
+  }
   function mountFamily() {
     const nm = $('#f-name'); if (!nm) return;
+    showOffline();
     nm.addEventListener('change', () => { st.setMyName(nm.value.trim().slice(0, 30)); toast('Name saved'); });
     $('#f-cur').addEventListener('change', (e) => { st.setMeta('currency', e.target.value); setupFmt(); render(); toast('Currency set to ' + e.target.value); });
   }
