@@ -60,7 +60,7 @@ While the repository is deleted, a phone may occasionally try to check for an up
 | Option | Needs internet? | Automatic? | Effort | Status |
 |---|---|---|---|---|
 | **1. Encrypted update file or message.** Pass it by AirDrop, Nearby Share, Bluetooth, USB or any chat app. | No (AirDrop, Nearby Share, Bluetooth) | No, tap to send | None | **Built in** |
-| **2. Live phone-to-phone over Wi-Fi or a hotspot.** A WebRTC direct link: scan or paste two codes, then the phones swap updates. | No (same Wi-Fi, or one phone's hotspot) | Semi | None | **Built in** |
+| **2. Live phone-to-phone over Wi-Fi or a hotspot.** A WebRTC direct link: each phone scans the other's QR code once, then the phones swap updates. | No (same Wi-Fi, or one phone's hotspot) | Semi: two scans each time | None | **Built in** |
 | **3. Bluetooth / Wi-Fi Direct nearby sync.** Phones find each other automatically when close (Android Nearby Connections, Apple Multipeer Connectivity, or a cross-platform SDK such as Ditto). | No | Yes, when near | Needs a native app (Flutter, React Native or Capacitor plugin) | Idea |
 | **4. Home hub (dedicated private connection).** A Raspberry Pi, NAS or old laptop at home runs CouchDB (with PouchDB in the app) or a tiny sync endpoint. Phones sync whenever on home Wi-Fi, or from anywhere over a private VPN such as Tailscale or WireGuard. | No at home; VPN when away | Yes | Set up one small device | Idea |
 | **5. End-to-end encrypted relay.** A "mailbox" server stores only encrypted packages; phones push and pull when online. Self-hosted, or a cheap host like Cloudflare Workers or Supabase. | Yes, when syncing | Yes | Small server | Idea |
@@ -68,7 +68,13 @@ While the repository is deleted, a phone may occasionally try to check for an up
 
 **Recommendation.** Options 1 and 2 cost nothing and keep everything inside the family. If you later want hands-free sync, add option 4 (most private) or option 5 (works from anywhere). The app's merge logic and encryption already fit any transport. A new transport only needs to carry the same encrypted package that "Send update" produces.
 
-**Tips for live sync:** some routers block devices from seeing each other ("AP/client isolation", common on guest Wi-Fi). If live sync can't connect, turn on one phone's hotspot and join it from the other. The "connect over the internet" checkbox adds a public STUN server, which only helps the two phones find each other; the data stays encrypted and direct.
+**How a live sync goes:** open Family › Sync now on both phones. One taps **Start** and shows a QR code; the other taps **Join** and scans it, then shows its own code; the first phone scans that. Done: about ten seconds, no typing.
+
+**Why it isn't automatic on home Wi-Fi:** a web app can't run in the background, look for other phones on the Wi-Fi, or wait for a phone to call it. Joining the family is once only, but each sync needs both phones open on this screen. Hands-free sync needs option 3 or 4 in the table above: a native app or a home hub.
+
+**Why the camera matters:** to connect without the internet, each phone puts its Wi-Fi address in its code. Firefox and Safari hide that address behind a disguised name that the other phone must look up on the Wi-Fi, and that look-up often fails (Firefox on Android especially). While the camera is on, the browser puts the real address in instead. **The phone that taps Start must allow the camera**; the other phone can paste instead if it has to. Nothing is recorded.
+
+**Tips for live sync:** some routers block devices from seeing each other ("AP/client isolation", common on guest Wi-Fi). If live sync can't connect, turn on one phone's hotspot and join it from the other. Under More options, "connect over the internet" adds a public STUN server, which only helps the two phones find each other; the data stays encrypted and direct.
 
 **Removing a member:** have the remaining phones leave the family, create a new one, and re-invite. This creates a new key, so the old one stops working.
 
@@ -77,7 +83,7 @@ While the repository is deleted, a phone may occasionally try to check for an up
 - **Built-in lockdown rule.** `index.html` carries a Content Security Policy. It makes the browser run only the app's own files, never injected code or scripts from other websites. It also blocks the app from sending data to any website. Family sync is unaffected, because it goes phone to phone or through files you share yourself.
 - **The rule can't protect against a hijacked hosting account.** Anyone who controls the repository could edit the rule away, and phones would pick up the changed app. So protect the account that hosts the app: turn on two-factor authentication. If you connect tools such as the Claude GitHub App, give them access to this one repository only, and remove them when you no longer need them.
 - **The family invite code is the real key.** Share it only in person or privately, and never put it in the repository.
-- **Sandboxed like a website.** The app can't reach photos, contacts, messages, files or other apps. It uses the camera only to scan a QR code, when you tap Scan and allow it.
+- **Sandboxed like a website.** The app can't reach photos, contacts, messages, files or other apps. It uses the camera only to read QR codes (and, during Sync now, so the browser shares the phone's Wi-Fi address), and only after you allow it. The picture never leaves the phone and nothing is recorded.
 
 ## Ideas to add next
 
@@ -106,6 +112,7 @@ js/sync.js            family key, encryption, update packages, live Wi-Fi sync, 
 js/charts.js          SVG charts
 js/app.js             screens
 js/vendor/qrcode.js   QR code generator (MIT, Kazuhiko Arase)
+js/vendor/jsqr.js     QR code reader for Firefox and Safari (jsQR 1.4.0, Apache-2.0; licence in jsqr-LICENSE.txt)
 sw.js                 offline cache. Bump VERSION when you change files
 tools/make-icons.sh   rebuilds the PNG icons from the SVGs with librsvg (no browser needed)
 manifest.webmanifest  install info and icons
@@ -116,5 +123,5 @@ fonts/                Outfit and Inter (SIL Open Font License)
 
 - While the website is deleted, new phones can't install the app and phones can't update. Put the website back temporarily when you need either.
 - The app has no account and keeps no server copy. If a phone is lost before it synced, its unsynced changes are lost. Sync or export a backup now and then.
-- On iPhone, and in Firefox on Android, the app can't scan QR codes itself. Paste the codes instead, or scan with the phone's camera app and copy the text.
+- Live sync isn't automatic: both phones open Sync now and scan each other's codes, every time. Joining the family is once only.
 - The sample data shown on first launch is cleared automatically when you create or join a family.
