@@ -673,8 +673,17 @@ var BT = window.BT || (window.BT = {});
       <div class="btns" id="l-choose"><button class="pri" id="l-start">Start</button><button id="l-join">Join</button></div>
       ${canScan ? '<p class="cap">Tap Allow when asked for the camera. The phones scan each other’s codes, and the camera being on lets the browser share this phone’s Wi-Fi address, so the other phone can find it. This matters most on the phone that taps Start. Nothing is recorded.</p>' : ''}
       <details class="more"><summary>More options</summary><label class="check"><input type="checkbox" id="l-net"> Phones are not on the same network: connect over the internet (data stays encrypted)</label></details></div>
-      <div id="l-body"></div><p id="l-status" class="status" role="status"></p><div id="l-after"></div>`);
+      <div id="l-body"></div><p id="l-status" class="status" role="status"></p><div id="l-after"></div>
+      <details class="more" id="l-dbg" hidden><summary>Troubleshooting details</summary><p class="cap">If syncing fails, open this on both phones and send the text to whoever is helping you. It holds only the phones’ addresses on your Wi-Fi: no budget data and no family key.</p><pre class="diag" id="l-diag"></pre><div class="btns"><button id="l-dcopy">Copy details</button></div></details>`);
     const body = $('#l-body', p), stat = $('#l-status', p);
+    const dbg = $('#l-dbg', p);
+    const fillDbg = async () => {
+      const vs = ('caches' in window) ? (await caches.keys().catch(() => [])).filter((k) => /^bt-v\d+$/.test(k)).join(',') : '';
+      const ua = navigator.userAgent.replace(/^Mozilla\/5\.0 /, '');
+      $('#l-diag', p).textContent = 'Budget tracker ' + (vs || '?') + '\nBrowser: ' + ua + '\nCamera on: ' + (cam ? 'yes' : 'no') + '\n' + await sy.live.details();
+    };
+    dbg.addEventListener('toggle', () => { if (dbg.open) fillDbg(); });
+    $('#l-dcopy', p).onclick = async () => { await fillDbg(); toast((await copy($('#l-diag', p).textContent)) ? 'Details copied' : 'Select the text and copy it'); };
     const say = (s) => { stat.textContent = s; };
     let cam = null, stopWatch = null;
     const camOff = () => { if (stopWatch) stopWatch(); stopWatch = null; sy.scanner.stop(cam); cam = null; const v = $('video', body); if (v) v.srcObject = null; };
@@ -692,7 +701,7 @@ var BT = window.BT || (window.BT = {});
       if (s === 'connecting') say('Connecting…');
       else if (s === 'connected') say('Connected. Swapping updates…');
       else if (s === 'waiting') say('Waiting for the other phone to scan…');
-      else if (s === 'failed') say(extra || 'Something went wrong. Try again.');
+      else if (s === 'failed') { say(extra || 'Something went wrong. Try again.'); dbg.hidden = false; if (dbg.open) fillDbg(); }
       else if (s === 'closed') say('The connection closed before finishing. Try again.');
       else if (s === 'done') {
         camOff(); body.innerHTML = '';
@@ -731,7 +740,7 @@ var BT = window.BT || (window.BT = {});
             <p class="cap">Send this start code to the other phone:</p>${copyBlock(code, 'start code')}
             <label>Paste the reply code here<textarea id="l-reply" rows="3" placeholder="BTA1-…" spellcheck="false"></textarea></label>
             <div class="btns"><button class="pri" id="l-go">Connect</button></div></details></li></ol>`;
-        wireCopy(code); say(cam ? '' : noCamStart);
+        wireCopy(code); say(cam ? '' : noCamStart); dbg.hidden = false;
         const accept = async (text) => { try { await sy.live.accept(text); camOff(); return true; } catch (e) { say(e.message); return false; } };
         scanFor('A', accept);
         $('#l-go', body).onclick = () => accept($('#l-reply', body).value);
@@ -755,7 +764,7 @@ var BT = window.BT || (window.BT = {});
           camOff();
           body.innerHTML = `<p class="steplead">Now let the other phone scan this code. Keep this screen open.</p>${qr(code)}
             <details class="more"><summary>Can’t scan? Copy the reply code</summary>${copyBlock(code, 'reply code')}</details>`;
-          wireCopy(code);
+          wireCopy(code); dbg.hidden = false;
           return true;
         } catch (e) { say(e.message); busy = false; return false; }
       };

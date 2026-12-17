@@ -148,7 +148,10 @@ var BT = window.BT || (window.BT = {});
       const f = l.slice(12).split(' ');
       if (f[1] === '1' && /^udp$/i.test(f[2]) && f[6] === 'typ') c.push(f[4] + ' ' + f[5] + ' ' + f[7]);
     }
-    return { u: val('ice-ufrag'), p: val('ice-pwd'), a: alg, f: b64u(Uint8Array.from(hex.split(':'), (x) => parseInt(x, 16))), s: val('setup'), m: val('mid') || '0', c: c.slice(0, 8) };
+    /* home Wi-Fi and hotspot addresses first, so they are never the ones left out */
+    const rank = (x) => { const a = x.split(' ')[0]; return /^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(a) ? 0 : /^\d+\.\d+\.\d+\.\d+$/.test(a) ? 1 : /\.local$/i.test(a) ? 2 : 3; };
+    c.sort((x, y) => rank(x) - rank(y));
+    return { u: val('ice-ufrag'), p: val('ice-pwd'), a: alg, f: b64u(Uint8Array.from(hex.split(':'), (x) => parseInt(x, 16))), s: val('setup'), m: val('mid') || '0', c: c.slice(0, 10) };
   }
   function growSdp(b) {
     if (b.sdp) return b.sdp; /* code from an older version */
@@ -187,8 +190,13 @@ var BT = window.BT || (window.BT = {});
     make(internet) {
       this.reset();
       const pc = new RTCPeerConnection({ iceServers: internet ? [{ urls: 'stun:stun.l.google.com:19302' }] : [] });
+      this.dlog = []; this.t0 = Date.now(); this.mine = []; this.theirs = []; this.role = '';
+      this.note('new connection' + (internet ? ' (internet helper on)' : ''));
+      pc.oniceconnectionstatechange = () => { if (this.pc === pc) this.note('ice: ' + pc.iceConnectionState); };
       pc.onconnectionstatechange = () => {
-        if (this.pc !== pc || this.finished) return;
+        if (this.pc !== pc) return;
+        this.note('connection: ' + pc.connectionState);
+        if (this.finished) return;
         if (pc.connectionState === 'failed') this.status('failed', UNREACHABLE);
       };
       this.pc = pc;
@@ -198,6 +206,33 @@ var BT = window.BT || (window.BT = {});
        address behind a made-up name (….local) that the other phone has to look up on the Wi-Fi, and that
        look-up often fails (Firefox for Android especially). Firefox and Safari put the real address in
        while the page is using the camera, which it is anyway while scanning the other phone's code. */
+    note(t) { if (this.dlog) this.dlog.push(((Date.now() - this.t0) / 1000).toFixed(1) + 's ' + t); },
+    cands(sdp) {
+      return sdp.split(/\r?\n/).filter((l) => l.startsWith('a=candidate:')).map((l) => { const f = l.slice(12).split(' '); return f[2].toLowerCase() + ' ' + f[4] + ':' + f[5] + ' ' + f[7]; });
+    },
+    /* Plain-text report for troubleshooting: addresses each code carried and what was tried.
+       Holds only the phones' addresses on the local network, no budget data and no keys. */
+    async details() {
+      const pc = this.pc; const out = [];
+      out.push('Role: ' + (this.role || 'not started'));
+      out.push('Real address in this phone\'s code: ' + (this.shown ? 'yes' : 'no'));
+      out.push('This phone found: ' + (this.mine.length ? this.mine.join(', ') : 'nothing'));
+      out.push('Other phone\'s code had: ' + (this.theirs.length ? this.theirs.join(', ') : '(not received yet)'));
+      if (pc) {
+        out.push('States: gathering ' + pc.iceGatheringState + ', ice ' + pc.iceConnectionState + ', connection ' + pc.connectionState + ', channel ' + (this.dc ? this.dc.readyState : 'none'));
+        try {
+          const st = await pc.getStats(); const by = {}; st.forEach((r) => { by[r.id] = r; });
+          const ad = (c) => c ? (c.address || c.ip || '?') + ':' + c.port + ' ' + c.candidateType : '?';
+          st.forEach((r) => {
+            if (r.type !== 'candidate-pair') return;
+            const x = ['requestsSent', 'responsesReceived', 'requestsReceived'].filter((k) => r[k] != null).map((k) => k.replace(/[a-z]+([A-Z])/, '$1').toLowerCase() + r[k]).join(' ');
+            out.push('Pair ' + ad(by[r.localCandidateId]) + ' -> ' + ad(by[r.remoteCandidateId]) + ': ' + r.state + (r.nominated ? ' nominated' : '') + (x ? ' (' + x + ')' : ''));
+          });
+        } catch (e) { out.push('Stats unavailable: ' + e.message); }
+      }
+      out.push('Log: ' + (this.dlog || []).join(' | '));
+      return out.join('\n');
+    },
     showsAddress(sdp) {
       return sdp.split(/\r?\n/).some((l) => { const f = l.split(' '); return /^a=candidate:/.test(l) && f[7] === 'host' && !/\.local$/i.test(f[4]); });
     },
@@ -212,7 +247,7 @@ var BT = window.BT || (window.BT = {});
       this.dc = dc;
       const parts = [];
       dc.onopen = async () => {
-        this.opened = true;
+        this.opened = true; this.note('channel open');
         this.status('connected');
         const text = await makePackage();
         const n = Math.ceil(text.length / CHUNK);
@@ -252,28 +287,34 @@ var BT = window.BT || (window.BT = {});
       await pc.setLocalDescription(await pc.createOffer());
       await this.gathered(pc);
       const sdp = pc.localDescription.sdp;
-      this.shown = this.showsAddress(sdp);
-      return seal(fam, 'O', shrinkSdp(sdp));
+      this.shown = this.showsAddress(sdp); this.role = 'Start'; this.mine = this.cands(sdp);
+      const body = shrinkSdp(sdp);
+      this.note('start code made, gathering ' + pc.iceGatheringState + ', ' + body.c.length + ' address(es) in code');
+      return seal(fam, 'O', body);
     },
     /* Phone B */
     async answer(code, internet) {
       const fam = st().S.family;
       const { body } = await unseal(fam, code, 'O');
       const pc = this.make(internet);
+      this.role = 'Join'; this.theirs = (body.c || []).map(String);
       pc.ondatachannel = (e) => this.wire(e.channel);
       await pc.setRemoteDescription({ type: 'offer', sdp: growSdp(body) });
       await pc.setLocalDescription(await pc.createAnswer());
       await this.gathered(pc);
       const sdp = pc.localDescription.sdp;
-      this.shown = this.showsAddress(sdp);
+      this.shown = this.showsAddress(sdp); this.mine = this.cands(sdp);
+      const reply = shrinkSdp(sdp);
+      this.note('reply code made, gathering ' + pc.iceGatheringState + ', ' + reply.c.length + ' address(es) in code');
       this.status('waiting');
-      return seal(fam, 'A', shrinkSdp(sdp));
+      return seal(fam, 'A', reply);
     },
     /* Phone A, last step */
     async accept(code) {
       const fam = st().S.family;
       if (!this.pc) throw new Error('Start again: this phone is no longer waiting.');
       const { body } = await unseal(fam, code, 'A');
+      this.theirs = (body.c || []).map(String); this.note('reply code read');
       this.status('connecting');
       await this.pc.setRemoteDescription({ type: 'answer', sdp: growSdp(body) });
     }
